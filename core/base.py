@@ -3,6 +3,7 @@ import torch
 import torch.nn as nn
 from network import Model
 from tools import TripletLoss_WRT
+from tools import resolve_device, amp_enabled, load_checkpoint_strict
 from network.scheduler import WarmupMultiStepLR
 
 class Base:
@@ -29,7 +30,8 @@ class Base:
         self._init_optimizer()
 
     def _init_device(self):
-        self.device = torch.device('cuda')
+        self.device = resolve_device(getattr(self.config, 'device', 'auto'))
+        self.amp_enabled = amp_enabled(self.device)
 
     def _init_model(self):
         self.model = Model(self.config,self.pid_num, self.img_h, self.img_w)
@@ -78,7 +80,7 @@ class Base:
 
     def resume_model(self, resume_path):
         model_path = os.path.join(resume_path, 'best_model.pth')
-        self.model.load_state_dict(torch.load(model_path), strict=False)
+        load_checkpoint_strict(self.model, model_path, self.device)
         print('Successfully resume shared_model from {}'.format(model_path))
 
 

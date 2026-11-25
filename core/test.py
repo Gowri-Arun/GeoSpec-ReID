@@ -1,7 +1,6 @@
 import numpy as np
 import torch
-from torch.autograd import Variable
-from tools import evaluate_vcm, MODALITY_, evaluate_bupt
+from tools import evaluate_vcm, evaluate_vcm_bidirectional, MODALITY_, evaluate_bupt
 import os
 os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
 
@@ -10,6 +9,11 @@ def reshape_video_frames(x1,seq_len=6):
     b, c, h, w = x1.size()
     x1 = x1.view(int(b * seq_len), int(c / seq_len), h, w)
     return x1
+
+
+def evaluate_vcm_features(query_feat, gallery_feat, q_pids, g_pids, q_camids, g_camids):
+    """Keep baseline dot-product and transpose evaluation in one testable helper."""
+    return evaluate_vcm_bidirectional(query_feat, gallery_feat, q_pids, g_pids, q_camids, g_camids)
 
 
 def test_vcm(base, loader):
@@ -27,7 +31,7 @@ def test_vcm(base, loader):
             batch_num = input.size(0)
             q_pids.extend(label)
             q_camids.extend(c_label)
-            input = Variable(input.cuda())
+            input = input.to(base.device)
             input = reshape_video_frames(input, base.sequence_length)
 
 
@@ -61,7 +65,7 @@ def test_vcm(base, loader):
                 batch_num = input.size(0)
                 g_pids.extend(label)
                 g_camids.extend(c_label)
-                input = Variable(input.cuda())
+                input = input.to(base.device)
                 input = reshape_video_frames(input, base.sequence_length)
                 feat = base.model(x1=input)
                 gall = feat
@@ -75,20 +79,9 @@ def test_vcm(base, loader):
         np.save(os.path.join(save_dir, "vcm_gall_pids.npy"), g_pids)
         np.save(os.path.join(save_dir, "vcm_gall_feat.npy"), gall_feat)
 
-        distmat = np.matmul(query_feat, np.transpose(gall_feat))
-        cmc, mAP = evaluate_vcm(-distmat, q_pids, g_pids, q_camids,
-                                  g_camids)
-
-        all_cmc1  = cmc
-        all_mAP1  = mAP
-
-
-        distmat = distmat.T
-        cmc, mAP = evaluate_vcm(-distmat,  g_pids,q_pids,
-                                  g_camids, q_camids)
-
-        all_cmc2  = cmc
-        all_mAP2  = mAP
+        all_cmc1, all_mAP1, all_cmc2, all_mAP2 = evaluate_vcm_features(
+            query_feat, gall_feat, q_pids, g_pids, q_camids, g_camids
+        )
 
 
     str1 = print_metrics(
@@ -125,7 +118,7 @@ def test_bupt(base, loader, config):
             q_pids.extend(label)
             q_camids.extend(c_label)
             q_modalitys.extend(modals)
-            input = Variable(input.cuda())
+            input = input.to(base.device)
             input = reshape_video_frames(input, base.sequence_length)
             if modals[0]==0:
                 feat = base.model(x1=input)
@@ -166,7 +159,7 @@ def test_bupt(base, loader, config):
                 g_pids.extend(label)
                 g_camids.extend(c_label)
                 g_modalitys.extend(modals)
-                input = Variable(input.cuda())
+                input = input.to(base.device)
                 input = reshape_video_frames(input, base.sequence_length)
                 if modals[0]==0:
                     feat = base.model(x1=input)

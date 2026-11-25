@@ -53,7 +53,6 @@ class Model(nn.Module):
         self.w_resolution = int((img_w - 16) // 16 + 1)
         self.vision_stride_size = 16
         clip_model, _ = load_clip_to_cpu('ViT-B-16', self.h_resolution, self.w_resolution, self.vision_stride_size)
-        clip_model.to("cuda")
         self.image_encoder = clip_model.visual
 
         self.classifier = Classifier(self.num_classes)
@@ -79,7 +78,7 @@ class Model(nn.Module):
         self.hyp_classifier_TP = HyperbolicPrototypicalClassifier(self.in_planes, self.num_classes, self.manifold)
 
 
-    def encode_image(self, x: torch.Tensor, cv_emb=None):
+    def encode_image(self, x: torch.Tensor, cv_emb=None, return_diagnostics=False):
         x = self.image_encoder.conv1(x)
         x = x.reshape(x.shape[0], x.shape[1], -1)
         x = x.permute(0, 2, 1)
@@ -155,7 +154,22 @@ class Model(nn.Module):
             xproj = x12 @ self.image_encoder.proj
 
 
+        if return_diagnostics:
+            diagnostics = {
+                "frame_cls": x12[:, 0].reshape(bs, self.sequence_length, -1),
+                "hyperbolic_temporal": hyp_x,
+                "hierarchical_memory": hierarchical_memory.reshape(bs, num_hyp_layers, self.sequence_length, -1),
+            }
+            return x11, x12, xproj, fused_frame_features, hyp_x, diagnostics
         return x11, x12, xproj, fused_frame_features, hyp_x
+
+    def extract_diagnostics(self, x):
+        """Return opt-in diagnostic tensors without changing normal inference outputs."""
+        _, image_features, _, fused_features, _, diagnostics = self.encode_image(x, return_diagnostics=True)
+        diagnostics["retrieval_embedding"] = torch.cat(
+            [self.tem_pool(image_features[:, 0], self.sequence_length), fused_features.mean(1)], dim=1
+        )
+        return diagnostics
 
     def to_hyper(self, x, c=1.0):
         if self.manifold.name == 'PoincareBall':

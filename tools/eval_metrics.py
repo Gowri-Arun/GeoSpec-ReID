@@ -54,6 +54,14 @@ def evaluate_vcm(distmat, q_pids, g_pids, q_camids, g_camids, max_rank=20):
     return all_cmc, mAP
 
 
+def evaluate_vcm_bidirectional(query_feat, gallery_feat, q_pids, g_pids, q_camids, g_camids):
+    """Baseline HHA retrieval: dot product, then its exact transposed reverse direction."""
+    distmat = np.matmul(query_feat, np.transpose(gallery_feat))
+    cmc_ir_rgb, map_ir_rgb = evaluate_vcm(-distmat, q_pids, g_pids, q_camids, g_camids)
+    cmc_rgb_ir, map_rgb_ir = evaluate_vcm(-distmat.T, g_pids, q_pids, g_camids, q_camids)
+    return cmc_ir_rgb, map_ir_rgb, cmc_rgb_ir, map_rgb_ir
+
+
 def evaluate_bupt(distmat, query_pids, gallery_pids, opt):
     if isinstance(distmat, torch.Tensor):
         distmat = distmat.detach().cpu().numpy()

@@ -25,7 +25,7 @@ def train_video_steps(iter,base,meter,scaler):
             torch.ones_like(ir_pids,  dtype=torch.long)
         ], dim=0).to(base.device)
 
-        with amp.autocast(enabled=True):
+        with amp.autocast(enabled=base.amp_enabled):
             features, cls_score = base.model(x1=rgb_imgs, x2=ir_imgs)
 
             pids = torch.cat([rgb_pids, ir_pids], dim=0)

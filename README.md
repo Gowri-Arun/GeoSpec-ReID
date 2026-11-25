@@ -82,6 +82,53 @@ python main.py \
 
 Evaluation reports Rank-1, Rank-5, Rank-10, Rank-20, and mAP for both infrared-to-visible and visible-to-infrared retrieval.
 
+### Reproducible HITSZ-VCM Baseline
+
+The baseline evaluator preserves HHA's six-frame sampling, raw dot-product similarity, camera filtering, and bidirectional transpose evaluation. It validates the official metadata split and strictly validates every checkpoint key and tensor shape before evaluation.
+
+```bash
+python evaluate_baseline.py \
+  --dataset vcm --device cuda \
+  --vcm_data_path /kaggle/input/hitsz-vcm/HITSZ-VCM \
+  --resume_test_path /kaggle/input/hha-checkpoint/checkpoints/vcm \
+  --output_path /kaggle/working/hha_eval \
+  --report_path /kaggle/working/hha_eval/baseline_report.json
+```
+
+The report contains IR-to-RGB and RGB-to-IR Rank-1/mAP, elapsed evaluation time, and peak allocated VRAM. Required artifacts are the HITSZ-VCM root, `best_model.pth`, and OpenAI's ViT-B/16 CLIP file. HHA downloads CLIP to `~/.cache/clip` on first construction; enable Kaggle Internet or pre-populate that cache with the checksum-valid CLIP artifact.
+
+Compatible environment: Python 3.9+, PyTorch 1.10+ with matching torchvision/CUDA, NumPy, Pillow, tqdm, `ftfy>=6.1`, and `regex`. Use the Kaggle image's CUDA-compatible Torch build; do not replace it with a CPU wheel.
+
+Install the lightweight repository dependencies after selecting the correct Torch wheel:
+
+```bash
+python -m pip install -r requirements.txt
+```
+
+Kaggle setup: enable a T4 GPU and Internet, attach inputs named `hitsz-vcm` and `hha-checkpoint`, then run:
+
+```bash
+cp -a /kaggle/input/hha-modified-repository /kaggle/working/HHA
+cd /kaggle/working/HHA
+# Optional offline CLIP cache, if attached as /kaggle/input/clip-vit-b16/ViT-B-16.pt:
+mkdir -p ~/.cache/clip && cp /kaggle/input/clip-vit-b16/ViT-B-16.pt ~/.cache/clip/
+```
+
+### Training-Only Diagnostic Extraction
+
+This command never reads query/gallery tracklets. It deterministically round-robins training identities and writes one compressed `.npz` plus metadata `.json` per batch, so interrupted extraction retains prior chunks.
+
+```bash
+python extract_features.py \
+  --dataset vcm --device cuda \
+  --vcm_data_path /kaggle/input/hitsz-vcm/HITSZ-VCM \
+  --resume_test_path /kaggle/input/hha-checkpoint/checkpoints/vcm \
+  --feature_cache_dir /kaggle/working/hha_train_features \
+  --feature_limit 1000 --feature_batch_size 8 --num_workers 2
+```
+
+Each chunk contains `frame_cls` `(B,6,768)`, final `hyperbolic_temporal` `(B,6,768)`, `hierarchical_memory` `(B,6,6,768)`, and the baseline `retrieval_embedding` `(B,1536)`. JSON metadata records PID, modality, camera, source tracklet ID, sampled frame indices, and source filenames (VCM exposes no separately parsed timestamps).
+
 ## Citation
 
 If you find this work useful in your research, please cite our HHA paper and the related VLD work:

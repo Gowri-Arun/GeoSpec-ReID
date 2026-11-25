@@ -4,7 +4,6 @@ import torch
 import random
 import argparse
 import numpy as np
-from torch.cuda import amp
 from data_loader.loader import Loader
 from core import Base, train, test_vcm, test_bupt
 from tools import make_dirs, Logger, time_now
@@ -21,10 +20,11 @@ def seed_torch(seed):
     os.environ['PYTHONASHSEED'] = str(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)
-    torch.cuda.manual_seed(seed)
-    torch.cuda.manual_seed_all(seed)
-    torch.backends.cudnn.deterministic = True
-    torch.backends.cudnn.benchmark = False
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed(seed)
+        torch.cuda.manual_seed_all(seed)
+        torch.backends.cudnn.deterministic = True
+        torch.backends.cudnn.benchmark = False
 
 
 def main(config):
@@ -59,7 +59,7 @@ def main(config):
         start_train_epoch = 0
 
 
-        scaler = amp.GradScaler()
+        scaler = torch.cuda.amp.GradScaler(enabled=model.amp_enabled)
         for current_epoch in range(start_train_epoch, config.total_train_epoch):
 
 
@@ -119,7 +119,7 @@ def main(config):
     logger("Total running time: {}".format(total_time))
 
 
-if __name__ == '__main__':
+def build_parser():
     parser = argparse.ArgumentParser()
     parser.add_argument('--mode', type=str, default='train', help='train, test')
     parser.add_argument('--dataset', default='vcm', help='dataset name: vcm , bupt]')
@@ -161,8 +161,12 @@ if __name__ == '__main__':
     parser.add_argument('--train_sampler_nc', type=int, default=2)
     parser.add_argument('--train_sampler_nt', type=int, default=1)
     parser.add_argument('--max_rank', type=int, default=20)
+    parser.add_argument('--device', type=str, default='auto', help='auto, cpu, cuda, or cuda:N')
+    return parser
 
 
+if __name__ == '__main__':
+    parser = build_parser()
     config = parser.parse_args()
 
     main(config)

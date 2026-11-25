@@ -7,6 +7,7 @@ import torch
 from torch.utils.data import Dataset
 import random
 import math
+from data_loader.sampling import video_test_indices
 
 
 def read_image(img_path):
@@ -294,7 +295,7 @@ class VideoDataset_test(Dataset):
             return imgs_ir, pid, camid
 
         if self.sample == 'video_test':
-            number = sample_clip_ir[:, 0]
+            number = video_test_indices(num, self.seq_len)
             imgs_ir = []
             for index in number:
                 index = int(index)

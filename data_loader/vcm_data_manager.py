@@ -2,6 +2,44 @@ from __future__ import print_function, absolute_import
 import os.path as osp
 
 import numpy as np
+from data_loader.sampling import video_test_indices
+
+
+def validate_vcm_metadata(train_names, track_train, test_names, track_test, query_indices, sequence_length):
+    """Validate VCM's official index split before any images are read."""
+    def validate_tracks(name, names, tracks):
+        if tracks.ndim != 2 or tracks.shape[1] != 5:
+            raise RuntimeError("{} metadata must have five columns (modality, start, end, pid, camera)".format(name))
+        for row_index, (modality, start, end, _pid, _camera) in enumerate(tracks):
+            if modality not in (0, 1):
+                raise RuntimeError("{} row {} has invalid modality {}".format(name, row_index, modality))
+            if start < 1 or end < start or end > len(names):
+                raise RuntimeError("{} row {} has invalid inclusive frame range {}:{} for {} names".format(
+                    name, row_index, start, end, len(names)))
+            sampled = video_test_indices(end - start + 1, sequence_length)
+            if len(sampled) != sequence_length or min(sampled) < 0 or max(sampled) > end - start:
+                raise RuntimeError("{} row {} produced invalid test sampling indices".format(name, row_index))
+
+    validate_tracks("train", train_names, track_train)
+    validate_tracks("test", test_names, track_test)
+    query_indices = np.asarray(query_indices, dtype=np.int64)
+    if query_indices.size == 0 or len(np.unique(query_indices)) != len(query_indices):
+        raise RuntimeError("query_IDX must contain unique, non-empty indices")
+    if query_indices.min() < 0 or query_indices.max() >= len(track_test):
+        raise RuntimeError("query_IDX contains an out-of-range tracklet index")
+
+    train_pids = set(track_train[:, 3].tolist())
+    test_pids = set(track_test[:, 3].tolist())
+    overlap = train_pids & test_pids
+    if overlap:
+        raise RuntimeError("Train/test PID leakage detected: {} shared identities".format(len(overlap)))
+
+    query_modalities = set(track_test[query_indices, 0].tolist())
+    gallery_mask = np.ones(len(track_test), dtype=bool)
+    gallery_mask[query_indices] = False
+    gallery_modalities = set(track_test[gallery_mask, 0].tolist())
+    if len(query_modalities) != 1 or len(gallery_modalities) != 1 or query_modalities == gallery_modalities:
+        raise RuntimeError("VCM query/gallery must be disjoint single-modality sets for bidirectional transpose evaluation")
 
 
 def decoder_pic_path(fname):
@@ -48,6 +86,7 @@ class VCM(object):
         track_test = self._get_tracks(self.track_test_info_path)
         query_IDX =  self._get_query_idx(self.query_IDX_path)
         query_IDX -= 1
+        validate_vcm_metadata(train_names, track_train, test_names, track_test, query_IDX, config.sequence_length)
 
         track_query = track_test[query_IDX,:]
         print('query')
