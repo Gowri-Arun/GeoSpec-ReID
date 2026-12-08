@@ -129,6 +129,22 @@ python extract_features.py \
 
 Each chunk contains `frame_cls` `(B,6,768)`, final `hyperbolic_temporal` `(B,6,768)`, `hierarchical_memory` `(B,6,6,768)`, and the baseline `retrieval_embedding` `(B,1536)`. JSON metadata records PID, modality, camera, source tracklet ID, sampled frame indices, and source filenames (VCM exposes no separately parsed timestamps).
 
+### CPU-Only GeoSpec-ReID Feasibility Benchmark
+
+`geospec_benchmark.py` is a training-cache-only research feasibility benchmark. It does not load the model, train a backbone, access the official test split, or alter HHA. It evaluates original raw HHA dot products alongside matched origin-tangent/geodesic, sampling-aware, DC/non-DC, time-domain, mean-rate, and reversed-order controls using three fixed identity-disjoint development/validation splits. Fusion is selected only on development identities.
+
+```bash
+python geospec_benchmark.py \
+  --cache-dir /path/to/hha_train_features \
+  --output-dir geospec_results \
+  --bootstrap-iterations 1000
+python -m unittest tests.test_geospec_benchmark
+```
+
+Re-extract features into an empty directory before benchmarking: the extractor refuses a nonempty feature directory to prevent mixing runs. The benchmark requires `cache_manifest.json`, written by the current extractor, to verify the checkpoint SHA-256, training split, six-frame configuration, chunk list, array alignment, unique tracklet IDs, and finite values. By default, temporal spacing uses the cached sampled frame indices. The cache stores source filenames, not verified timestamps, and the benchmark never parses filenames as time. To use verified capture times, supply `--timestamp-sidecar /path/to/timestamps.json`, where the file maps each `tracklet_id` to six numeric nondecreasing timestamps. Zero-duration intervals are excluded rather than assigned an artificial duration.
+
+Outputs are `results.csv`, `results.json`, `comparison_map.svg`, and `hypothesis_report.md`; JSON records CPU runtime and Python-allocation peak memory (`tracemalloc`), not process RSS. The report uses predefined GO/INCONCLUSIVE/NO-GO criteria and labels all outputs as training-cache feasibility evidence, never as official-test findings or confirmed novelty. Identity-disjoint cache tuning still cannot establish unseen-identity generalization because HHA may already have learned these training identities. Six frames provide only five temporal intervals; zero padding fixes descriptor length and does not create frequency resolution.
+
 ## Citation
 
 If you find this work useful in your research, please cite our HHA paper and the related VLD work:

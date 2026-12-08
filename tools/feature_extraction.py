@@ -1,5 +1,6 @@
 import json
 import os
+import hashlib
 
 import numpy as np
 import torch
@@ -115,3 +116,22 @@ def extract_training_features(model, samples, transform, sequence_length, device
             with open(prefix + ".json", "w", encoding="utf-8") as handle:
                 json.dump(metadata, handle)
     return len(dataset)
+
+
+def write_cache_manifest(output_dir, checkpoint_path, dataset, sequence_length, batch_size, feature_limit):
+    """Bind benchmark chunks to one explicit training-only extraction run."""
+    digest = hashlib.sha256()
+    with open(checkpoint_path, "rb") as handle:
+        for block in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(block)
+    chunks = sorted(name for name in os.listdir(output_dir) if name.endswith(".npz"))
+    manifest = {
+        "format_version": "hha_diagnostic_cache_v2",
+        "checkpoint_sha256": digest.hexdigest(),
+        "dataset_split": "train",
+        "sequence_length": sequence_length,
+        "chunks": chunks,
+        "extraction": {"dataset": dataset, "batch_size": batch_size, "feature_limit": feature_limit},
+    }
+    with open(os.path.join(output_dir, "cache_manifest.json"), "w", encoding="utf-8") as handle:
+        json.dump(manifest, handle, indent=2)
