@@ -138,6 +138,88 @@ which may encode average feature-change rate. Magnitude versus real/imaginary
 and unnormalized versus L2-normalized outputs are separate experimental
 choices.
 
+## Interval API
+
+`tools/spectral_intervals.py` consumes interval vectors that already share one
+vector space. It applies no hyperbolic map. The frame API above is unchanged
+except that L2 normalization now scales by the largest absolute value, so
+`real_imag` descriptors are unit-norm and keep their signs.
+
+### Exact integration
+
+For a rate that is constant at \(q_i/\Delta t_i\) on an interval with midpoint
+\(m_i\), substituting \(u=t-m_i\) in the normalized Fourier integral gives
+
+\[
+\frac{1}{S}\frac{q_i}{\Delta t_i}e^{-2\pi\mathrm{i}k(m_i-t_0)/S}
+\int_{-\Delta t_i/2}^{\Delta t_i/2}e^{-2\pi\mathrm{i}ku/S}\,du
+=\frac{q_i}{S}\,\mathrm{sinc}\!\left(\frac{k\Delta t_i}{S}\right)
+e^{-2\pi\mathrm{i}k(m_i-t_0)/S},
+\]
+
+with \(\mathrm{sinc}(x)=\sin(\pi x)/(\pi x)\), which is `np.sinc`. Summing over
+\(i\) gives `integration="exact"`; omitting the sinc factor gives
+`"midpoint"`. The result is exact for the piecewise-constant model, not for
+unobserved motion inside an interval. On \(N\) equal intervals the two differ
+only by the fixed factor \(\mathrm{sinc}(k/N)\) per harmonic. On unequal
+intervals only the exact form maps a constant rate to pure DC.
+
+### Contract
+
+- `value_kind` is mandatory: `displacement` is \(q_i\), `rate` is
+  \(q_i/\Delta t_i\).
+- Zero-duration rows are dropped and counted. The formula alone would treat
+  such a displacement as an impulse, since \(\mathrm{sinc}(0)=1\).
+- `sampling="irregular"` uses observed durations and is valid for any input.
+  `"uniform"` raises unless durations are equal.
+- The result carries raw complex coefficients, a resolved-harmonic mask, and
+  interval counts. Normalization affects only the descriptor.
+- A sequence without a valid interval raises `NoValidIntervalError`.
+  `no_valid_interval="zero"` instead returns a zero descriptor with
+  `valid=False`. A motionless sequence is also zero but stays `valid=True`.
+
+### Adapter for geometry-v1
+
+`transported_temporal_vectors` (`research/geometry`, `d76fb31`) returns vectors
+and centers, without durations or value kind. Centers alone do not determine
+durations: `[1, 3]` fits both `[0, 2, 4]` and `[0.5, 1.5, 4.5]`. The adapter
+therefore requires the positions that were passed to geometry, checks them
+against the centers, and reads the value kind from the geometry descriptor
+name. It rejects unknown descriptors, other contract versions, mismatched
+positions, and `reversed_temporal_order`, whose rows no longer match their
+centers. `mean_rate` and `sampling_aware_geodesic_rate` return the same
+vectors, so they are one spectral arm. The adapter cannot detect a caller that
+supplies the wrong geometry config.
+
+### Controls
+
+- `matched_time_domain_descriptor` averages the same rate signal over equal
+  time bins, with the same output dimension as the spectral descriptor.
+- `shuffle_intervals` permutes whole (value, duration) intervals. Reversal and
+  cyclic shifts leave every coefficient magnitude unchanged, so they are never
+  drawn. With three or fewer intervals no effective shuffle exists, and the
+  function says so.
+
+## Retrieval protocol
+
+`tools/spectral_protocol.py` scores a pair as HHA plus centred spectral
+evidence, or exactly as HHA when either tracklet is invalid. It reports the
+full set, the valid subset (identical samples for every method), query strata
+by sampling class, and fallback counts per direction. Fusion constants must
+come from held-out training identities.
+
+HHA's loader keeps test tracklets of at least 12 frames. From VCM metadata,
+with six sampled frames:
+
+- **Official (at least 12 frames):** 9,683 tracklets, 440 nonuniform (220 IR,
+  220 RGB), none without a valid interval. Full and valid-subset results
+  coincide here.
+- **Extended (all lengths):** 10,802 tracklets, 108 without a valid interval.
+  IR to RGB has 52 such queries and 56 such gallery items; RGB to IR has 56
+  and 52. This set is not comparable with published HHA results.
+
+`configs/spectral_ablation.json` lists the planned arms. None has been run.
+
 ## Complexity and reproducibility
 
 For \(T\) frames, feature dimension \(D\), and \(F\) harmonics, interval

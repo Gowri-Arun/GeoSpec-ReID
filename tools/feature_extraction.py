@@ -1,6 +1,5 @@
 import json
 import os
-import hashlib
 
 import numpy as np
 import torch
@@ -8,19 +7,19 @@ from torch.utils.data import DataLoader, Dataset
 
 from data_loader.sampling import video_test_indices
 from data_loader.vcm_dataloader import read_image
+from tools.feature_cache import FORMAT_VERSION, PROTOCOL_MIN_LENGTH, sha256_file
 
 
-class TrainingTrackletDataset(Dataset):
-    """Deterministic, training-only tracklet view for diagnostic extraction."""
-    def __init__(self, samples, transform, sequence_length, limit=None):
-        records = []
-        for modality, name, tracklets in ((0, "rgb", samples.train_rgb), (1, "ir", samples.train_ir)):
-            for index, (paths, pid, camid) in enumerate(tracklets):
-                records.append({
-                    "paths": paths, "pid": int(pid), "camera": int(camid), "modality": modality,
-                    "tracklet_id": "{}:{}".format(name, index),
-                })
-        self.records = _identity_stratified(records, limit)
+def _records(groups):
+    return [{"paths": paths, "pid": int(pid), "camera": int(camid), "modality": modality,
+             "tracklet_id": "{}:{}".format(name, index)}
+            for modality, name, tracklets in groups for index, (paths, pid, camid) in enumerate(tracklets)]
+
+
+class TrackletDataset(Dataset):
+    """Deterministic tracklet view shared by training and test diagnostic extraction."""
+    def __init__(self, records, transform, sequence_length):
+        self.records = records
         self.transform = transform
         self.sequence_length = sequence_length
 
@@ -38,6 +37,23 @@ class TrainingTrackletDataset(Dataset):
         metadata["available_timestamps"] = [os.path.basename(path) for path in record["paths"]]
         metadata["timestamps"] = [os.path.basename(record["paths"][frame]) for frame in indices]
         return torch.cat(images, dim=0), metadata
+
+
+class TrainingTrackletDataset(TrackletDataset):
+    """Training-only view: never reads query/gallery tracklets."""
+    def __init__(self, samples, transform, sequence_length, limit=None):
+        records = _records(((0, "rgb", samples.train_rgb), (1, "ir", samples.train_ir)))
+        super().__init__(_identity_stratified(records, limit), transform, sequence_length)
+
+
+class QueryGalleryTrackletDataset(TrackletDataset):
+    """Every test tracklet, in the order test_vcm scores them: IR query, then RGB gallery."""
+    def __init__(self, samples, transform, sequence_length):
+        for name, folder, tracklets in (("query", "ir", samples.query), ("gallery", "rgb", samples.gallery)):
+            if any(path.split("/")[-3] != folder for paths, _pid, _camid in tracklets for path in paths[:1]):
+                raise RuntimeError("VCM {} must contain only {} tracklets".format(name, folder))
+        super().__init__(_records(((1, "query", samples.query), (0, "gallery", samples.gallery))),
+                         transform, sequence_length)
 
 
 def _identity_stratified(records, limit, per_modality=2):
@@ -97,9 +113,8 @@ def validate_diagnostics(diagnostics, batch_size, sequence_length):
             raise RuntimeError("Diagnostic {} has shape {}, expected {}".format(key, actual, shape))
 
 
-def extract_training_features(model, samples, transform, sequence_length, device, output_dir,
-                              batch_size=8, num_workers=0, limit=None):
-    dataset = TrainingTrackletDataset(samples, transform, sequence_length, limit)
+def extract_features(model, dataset, device, output_dir, batch_size=8, num_workers=0):
+    sequence_length = dataset.sequence_length
     loader = DataLoader(dataset, batch_size=batch_size, shuffle=False, num_workers=num_workers,
                         collate_fn=_collate)
     os.makedirs(output_dir, exist_ok=True)
@@ -118,20 +133,21 @@ def extract_training_features(model, samples, transform, sequence_length, device
     return len(dataset)
 
 
-def write_cache_manifest(output_dir, checkpoint_path, dataset, sequence_length, batch_size, feature_limit):
-    """Bind benchmark chunks to one explicit training-only extraction run."""
-    digest = hashlib.sha256()
-    with open(checkpoint_path, "rb") as handle:
-        for block in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(block)
-    chunks = sorted(name for name in os.listdir(output_dir) if name.endswith(".npz"))
+def write_cache_manifest(output_dir, dataset_split, protocol, tracklet_count, compatibility, extraction):
+    """Bind all chunks to one finished extraction run. Written last: its absence marks a partial cache."""
+    files = sorted(name for name in os.listdir(output_dir) if name.endswith((".npz", ".json")))
     manifest = {
-        "format_version": "hha_diagnostic_cache_v2",
-        "checkpoint_sha256": digest.hexdigest(),
-        "dataset_split": "train",
-        "sequence_length": sequence_length,
-        "chunks": chunks,
-        "extraction": {"dataset": dataset, "batch_size": batch_size, "feature_limit": feature_limit},
+        "format_version": FORMAT_VERSION,
+        "checkpoint_sha256": compatibility["checkpoint_sha256"],
+        "dataset_split": dataset_split,
+        "protocol": protocol,
+        "min_tracklet_length": PROTOCOL_MIN_LENGTH[protocol],
+        "sequence_length": compatibility["sequence_length"],
+        "tracklet_count": tracklet_count,
+        "chunks": [name for name in files if name.endswith(".npz")],
+        "file_sha256": {name: sha256_file(os.path.join(output_dir, name)) for name in files},
+        "compatibility": compatibility,
+        "extraction": extraction,
     }
     with open(os.path.join(output_dir, "cache_manifest.json"), "w", encoding="utf-8") as handle:
         json.dump(manifest, handle, indent=2)

@@ -241,7 +241,7 @@ def spectral_descriptor(features, timestamps, config):
         raise FloatingPointError("Fourier coefficients are not finite")
 
     if config.normalization == "l2":
-        scale = float(np.max(descriptor)) if descriptor.size else 0.0
+        scale = float(np.max(np.abs(descriptor))) if descriptor.size else 0.0
         if scale > 0:
             scaled = descriptor / scale
             descriptor = scaled / np.linalg.norm(scaled)

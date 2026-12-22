@@ -216,6 +216,27 @@ class SpectralDescriptorTests(unittest.TestCase):
         self.assertAlmostEqual(float(np.linalg.norm(nonzero)), 1.0, places=6)
         np.testing.assert_array_equal(zero, np.zeros(2, dtype=np.float32))
 
+    def test_l2_normalization_preserves_signed_coefficients(self):
+        # Negative-only and mixed-sign cases: the largest signed value is not the scale.
+        for features in ([[5.0], [0.0]], [[0.0], [-7.0], [-6.0], [-9.0]]):
+            raw, normalized = (
+                spectral_descriptor(
+                    f32(features),
+                    None,
+                    SpectralConfig(
+                        coefficient_representation="real_imag", normalization=mode
+                    ),
+                )
+                for mode in ("none", "l2")
+            )
+            with self.subTest(features=features):
+                self.assertLess(raw[0], 0.0)
+                self.assertAlmostEqual(float(np.linalg.norm(normalized)), 1.0, places=6)
+                np.testing.assert_array_equal(np.sign(normalized), np.sign(raw))
+                np.testing.assert_allclose(
+                    normalized, raw / np.linalg.norm(raw), rtol=1e-6
+                )
+
     def test_serializable_configuration_round_trips_through_json(self):
         import json
 

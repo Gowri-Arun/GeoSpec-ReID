@@ -4,6 +4,7 @@ import torch.nn as nn
 from network import Model
 from tools import TripletLoss_WRT
 from tools import resolve_device, amp_enabled, load_checkpoint_strict
+from tools.checkpoint import HHA_TRAINING_ONLY_KEYS, HHA_TRAINING_ONLY_PREFIXES
 from network.scheduler import WarmupMultiStepLR
 
 class Base:
@@ -80,7 +81,11 @@ class Base:
 
     def resume_model(self, resume_path):
         model_path = os.path.join(resume_path, 'best_model.pth')
-        load_checkpoint_strict(self.model, model_path, self.device)
+        ignored = load_checkpoint_strict(self.model, model_path, self.device,
+                                         ignore_unexpected_keys=HHA_TRAINING_ONLY_KEYS,
+                                         ignore_unexpected_prefixes=HHA_TRAINING_ONLY_PREFIXES)
+        if ignored:
+            print('Ignored {} training-only checkpoint keys (CLIP text encoder / logit_scale)'.format(len(ignored)))
         print('Successfully resume shared_model from {}'.format(model_path))
 
 

@@ -1,0 +1,35 @@
+{
+  "status": "planned: no arm has been run on real features",
+  "selection": "Fusion weight and calibration are chosen on held-out training identities only, never on test labels.",
+  "calibration": {
+    "identity_split_seed": 41,
+    "fusion_weights": [0.0, 0.05, 0.1, 0.2, 0.3, 0.5, 0.75, 1.0, 1.5, 2.0],
+    "rule": "Score moments come from one half of the training identities; the weight maximizing mean bidirectional mAP is chosen on the other half, smallest weight on ties."
+  },
+  "protocols": {
+    "official": {"primary": true, "min_tracklet_length": 12, "note": "HHA's own loader rule; the only set comparable with published HHA numbers."},
+    "extended": {"primary": false, "min_tracklet_length": 1, "note": "Not official. Adds the 1,119 short test tracklets, 108 without a valid interval; report HHA on this set too."}
+  },
+  "report": ["full", "valid_subset", "full_by_query_sampling", "fallback"],
+  "spectral_defaults": {
+    "num_frequencies": 3,
+    "reference_interval_count": 5,
+    "integration": "exact",
+    "sampling": "irregular",
+    "coefficient_representation": "magnitude",
+    "normalization": "l2",
+    "no_valid_interval": "zero"
+  },
+  "arms": [
+    {"name": "hha", "kind": "baseline"},
+    {"name": "euclidean", "kind": "spectral", "feature_stream": "frame_cls", "geometry": "euclidean_displacement"},
+    {"name": "origin_tangent", "kind": "spectral", "feature_stream": "hyperbolic_temporal", "geometry": "origin_tangent_displacement"},
+    {"name": "geodesic", "kind": "spectral", "feature_stream": "hyperbolic_temporal", "geometry": "geodesic_parallel_transport"},
+    {"name": "geodesic_dc_only", "kind": "spectral", "feature_stream": "hyperbolic_temporal", "geometry": "geodesic_parallel_transport", "overrides": {"num_frequencies": 1}},
+    {"name": "geodesic_midpoint", "kind": "spectral", "feature_stream": "hyperbolic_temporal", "geometry": "geodesic_parallel_transport", "overrides": {"integration": "midpoint"}},
+    {"name": "geodesic_real_imag", "kind": "spectral", "feature_stream": "hyperbolic_temporal", "geometry": "geodesic_parallel_transport", "overrides": {"coefficient_representation": "real_imag"}},
+    {"name": "geodesic_unnormalized", "kind": "spectral", "feature_stream": "hyperbolic_temporal", "geometry": "geodesic_parallel_transport", "overrides": {"normalization": "none"}},
+    {"name": "geodesic_time_domain", "kind": "matched_time_domain", "feature_stream": "hyperbolic_temporal", "geometry": "geodesic_parallel_transport"},
+    {"name": "geodesic_time_shuffle", "kind": "time_shuffle", "feature_stream": "hyperbolic_temporal", "geometry": "geodesic_parallel_transport", "shuffle_seeds": [0, 1, 2, 3, 4]}
+  ]
+}
