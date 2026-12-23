@@ -5,14 +5,21 @@ import numpy as np
 from data_loader.sampling import video_test_indices
 
 
+# Official HITSZ-VCM track_*_info.txt codes modality as 1=IR, 2=RGB (matching the "M1"/"M2" filename
+# field and the loader's `m == 1` -> IR branch). {0, 1} is kept for backward compatibility.
+VCM_MODALITY_ENCODINGS = (frozenset((1, 2)), frozenset((0, 1)))
+
+
 def validate_vcm_metadata(train_names, track_train, test_names, track_test, query_indices, sequence_length):
     """Validate VCM's official index split before any images are read."""
     def validate_tracks(name, names, tracks):
         if tracks.ndim != 2 or tracks.shape[1] != 5:
             raise RuntimeError("{} metadata must have five columns (modality, start, end, pid, camera)".format(name))
-        for row_index, (modality, start, end, _pid, _camera) in enumerate(tracks):
-            if modality not in (0, 1):
-                raise RuntimeError("{} row {} has invalid modality {}".format(name, row_index, modality))
+        codes = set(np.unique(tracks[:, 0]).tolist())
+        if not any(codes <= encoding for encoding in VCM_MODALITY_ENCODINGS):
+            raise RuntimeError("{} has invalid modality codes {}; expected official {{1, 2}} or legacy {{0, 1}}".format(
+                name, sorted(codes)))
+        for row_index, (_modality, start, end, _pid, _camera) in enumerate(tracks):
             if start < 1 or end < start or end > len(names):
                 raise RuntimeError("{} row {} has invalid inclusive frame range {}:{} for {} names".format(
                     name, row_index, start, end, len(names)))

@@ -43,6 +43,50 @@ class BaselineInfrastructureTests(unittest.TestCase):
             leaked[:, 3] = 1
             validate_vcm_metadata(names, train, names, leaked, np.asarray([0]), 6)
 
+    def test_official_vcm_modality_encoding(self):
+        # Real HITSZ-VCM track_*_info.txt uses 1=IR, 2=RGB; legacy {0, 1} is covered above.
+        names = ["frame{}".format(index) for index in range(12)]
+        train = np.asarray([[2, 1, 6, 1, 3], [1, 7, 12, 1, 4]])
+        test = np.asarray([[1, 1, 6, 2, 1], [2, 7, 12, 2, 2]])
+        validate_vcm_metadata(names, train, names, test, np.asarray([0]), 6)
+        for codes in ([0, 2], [3, 1]):
+            bad = test.copy()
+            bad[:, 0] = codes
+            with self.assertRaisesRegex(RuntimeError, "invalid modality codes"):
+                validate_vcm_metadata(names, train, names, bad, np.asarray([0]), 6)
+        same = test.copy()
+        same[:, 0] = 2
+        with self.assertRaisesRegex(RuntimeError, "disjoint single-modality"):
+            validate_vcm_metadata(names, train, names, same, np.asarray([0]), 6)
+
+    def test_checkpoint_ignores_only_listed_unexpected_keys(self):
+        model = torch.nn.Linear(2, 1)
+        ignore = dict(ignore_unexpected_keys=("logit_scale",), ignore_unexpected_prefixes=("text_encoder.",))
+        extras = {"logit_scale": torch.zeros(()), "text_encoder.ln_final.weight": torch.zeros(4)}
+        cases = {
+            "ok": dict(model.state_dict(), **extras),
+            "other": dict(model.state_dict(), **extras, **{"head.weight": torch.zeros(1)}),
+            "missing": dict({"weight": torch.zeros(1, 2)}, **extras),
+            "shape": dict({"weight": torch.zeros(1, 3), "bias": torch.zeros(1)}, **extras),
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            paths = {}
+            for name, state in cases.items():
+                paths[name] = os.path.join(directory, name + ".pth")
+                torch.save(state, paths[name])
+            cpu = torch.device("cpu")
+            self.assertEqual(load_checkpoint_strict(model, paths["ok"], cpu, **ignore),
+                             ["logit_scale", "text_encoder.ln_final.weight"])
+            with self.assertRaisesRegex(RuntimeError, "unexpected keys: logit_scale"):
+                load_checkpoint_strict(model, paths["ok"], cpu)
+            for name, message in (("other", "unexpected keys: head.weight"), ("missing", "missing keys: bias"),
+                                  ("shape", "shape mismatches: weight")):
+                with self.assertRaisesRegex(RuntimeError, message):
+                    load_checkpoint_strict(model, paths[name], cpu, **ignore)
+            # A key the model defines is never ignored, even if it matches an ignore rule.
+            with self.assertRaisesRegex(RuntimeError, "shape mismatches: weight"):
+                load_checkpoint_strict(model, paths["shape"], cpu, ignore_unexpected_prefixes=("w",))
+
     def test_diagnostic_shapes(self):
         diagnostics = {
             "frame_cls": torch.zeros(2, 6, 768),

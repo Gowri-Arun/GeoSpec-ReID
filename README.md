@@ -129,6 +129,27 @@ python extract_features.py \
 
 Each chunk contains `frame_cls` `(B,6,768)`, final `hyperbolic_temporal` `(B,6,768)`, `hierarchical_memory` `(B,6,6,768)`, and the baseline `retrieval_embedding` `(B,1536)`. JSON metadata records PID, modality, camera, source tracklet ID, sampled frame indices, and source filenames (VCM exposes no separately parsed timestamps).
 
+### Spectral Ablation on Cached Features
+
+`extract_features.py --split test` caches the official query and gallery tracklets with the same model, transform, and frame sampling as the baseline evaluator. `run_spectral_ablation.py` then compares HHA with the arms in `configs/spectral_ablation.json` on CPU. It needs Python 3.10+ and the `geometry` package, exported from the pinned commit `d76fb31` rather than from the moving `research/geometry` branch. Extract the training cache without `--feature_limit`, using the same checkpoint and image size.
+
+```bash
+mkdir -p /kaggle/working/geometry_d76fb31
+git archive d76fb31ce17eaaa0e0a216b1fffc73e34c733d28 geometry | tar -x -C /kaggle/working/geometry_d76fb31
+python extract_features.py --split test --protocol official \
+  --dataset vcm --device cuda \
+  --vcm_data_path /kaggle/input/hitsz-vcm/HITSZ-VCM \
+  --resume_test_path /kaggle/input/hha-checkpoint/checkpoints/vcm \
+  --feature_cache_dir /kaggle/working/hha_test_official --feature_batch_size 32
+PYTHONPATH=/kaggle/working/geometry_d76fb31 python run_spectral_ablation.py --protocol official \
+  --train-cache /kaggle/working/hha_train_features \
+  --test-cache /kaggle/working/hha_test_official \
+  --baseline-report /kaggle/working/hha_eval/baseline_report.json \
+  --output-dir /kaggle/working/ablation
+```
+
+The official protocol keeps HHA's 12-frame minimum and is the primary experiment. `--protocol extended` caches and reports all test tracklets separately; its numbers are not comparable with published HHA results. Manifests record the checkpoint, feature source, dataset metadata, preprocessing, sampling, protocol, and file hashes, and the runner rejects caches that differ or were modified. Fusion constants are chosen on training identities only. HHA was trained on those identities, so the chosen weights may favor HHA.
+
 ### CPU-Only GeoSpec-ReID Feasibility Benchmark
 
 `geospec_benchmark.py` is a training-cache-only research feasibility benchmark. It does not load the model, train a backbone, access the official test split, or alter HHA. It evaluates original raw HHA dot products alongside matched origin-tangent/geodesic, sampling-aware, DC/non-DC, time-domain, mean-rate, and reversed-order controls using three fixed identity-disjoint development/validation splits. Fusion is selected only on development identities.
